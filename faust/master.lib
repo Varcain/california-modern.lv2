@@ -1,0 +1,34 @@
+si = library("signals.lib");
+it = library("interpolators.lib");
+
+// Map the lower half of the dial to 0.10–0.50 so the power amp stays
+// audible at minimum. From noon up, dial and pot positions coincide.
+noon = .5;
+drive(knob) = max(knob,.1+.8*knob);
+
+// Relative RMS at 48 kHz with the default preamp and EQ, normalized to
+// noon. Average in dB over a picked low E/D chord sequence (0.12 peak)
+// and a 120 + 330 Hz two-tone (0.12 and 0.07 peak). Drive runs from
+// 0.10 to 1.00 in 0.02 steps. The values are linear voltage ratios.
+response = waveform{
+    0.159277420, 0.194500401, 0.230895958, 0.268467520, 0.307206960,
+    0.347092850, 0.388088987, 0.430142509, 0.473182015, 0.517115492,
+    0.561827853, 0.607178242, 0.652997020, 0.699081225, 0.745189047,
+    0.791031055, 0.836252756, 0.880388766, 0.922713830, 0.962613371,
+    1.000000000, 1.035000502, 1.067983864, 1.099283991, 1.129154286,
+    1.157763984, 1.185099968, 1.211089034, 1.235596771, 1.258508135,
+    1.279688377, 1.299052884, 1.316557084, 1.332126274, 1.345627873,
+    1.356780976, 1.364866700, 1.370186612, 1.373457292, 1.375567240,
+    1.376604507, 1.376472517, 1.375493634, 1.373799738, 1.371487904,
+    1.368565158
+};
+
+// Follow the same pot smoothing as the amp. Smooth the offset from noon
+// so compensation starts and stays at exactly unity at the default.
+compensation(target) = 1/it.interpolate_linear(index-i,read(i),read(i+1))
+with {
+    offset = (target-noon) : si.smoo;
+    index = min(45,max(0,20+50*offset));
+    i = min(44,int(index));
+    read(j) = response : rdtable(_,_,j);
+};

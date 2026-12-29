@@ -1,0 +1,66 @@
+import("stdfaust.lib");
+up2 = library("oversample.lib");
+
+// Decimate the audio and combine the plate and screen loads for the supply.
+average(y0,i0,s0,y1,i1,s1) = ((y1 : @(4))+(y0 : up2.even))*(0.5*1.07),
+                             (i1+i0)*0.5,s1+s0;
+
+// V5 drives two matched 6L6s per side. Return both pairs of grid voltages
+// in time order so the output transformer can run at twice the host rate.
+grids = _ <: up2.even, @(3) :
+    (tick ~ (_,_,_,_)) : !,!,!,!,_,_,_,_
+with {
+    // At 2x, trapezoidal capacitor conductance is 4 Fs C. The plate
+    // histories also give the voltage across the 75 pF bridge.
+    g = 4*ma.SR*120e-12;
+    bridge = 4*ma.SR*75e-12;
+    rc = 1/(4*ma.SR*47e-9);
+    leak = 220e3;
+    stop = 1.5e3/2; // two equal grid stoppers in parallel per side
+    bias = 52.0;
+    f = leak/(rc+leak);
+
+    // Invert the loaded two-plate conductance matrix. The effective
+    // V5 plate resistance and transconductance are estimates.
+    rp = 62e3;
+    ga = 1/91e3+1/rp+g+bridge+1/(leak+rc);
+    gb = 1/82e3+1/rp+g+bridge+1/(leak+rc);
+    det = ga*gb-bridge*bridge;
+    za = gb/det;
+    zb = ga/det;
+    zc = bridge/det;
+    // Thevenin matrix at the two banks of grids, including stoppers.
+    raa = za*f*f + rc*f + stop;
+    rbb = zb*f*f + rc*f + stop;
+    rab = zc*f*f;
+    den = raa*rbb-rab*rab;
+
+    // Approximate finite-tail imbalance and mean idle current from
+    // the two plate drops. The normalized input scale is calibrated.
+    tail = 1/(1+2*0.0016*(470+10e3+4.7e3));
+    iq = .5*((435-278)/91e3 + (435-287)/82e3);
+
+    // ea/eb are plate capacitor histories, ha/hb the coupling histories.
+    step(ea,eb,ha,hb,v) = 2*va-ea, 2*vb-eb, 2*(va-wa)-ha, 2*(vb-wb)-hb,
+                           min(bias,wa),min(bias,wb)
+    with {
+        split = iq*ma.tanh(.75*v);
+        ia = (1-tail)*split + g*ea + bridge*(ea-eb) + ha/(leak+rc);
+        ib = (0-1-tail)*split + g*eb + bridge*(eb-ea) + hb/(leak+rc);
+        a0 = za*ia + zc*ib;
+        b0 = zc*ia + zb*ib;
+        ua = f*(a0-ha)-bias;
+        ub = f*(b0-hb)-bias;
+        // Open, one side conducting or both. Positive mutual resistance
+        // makes each one-sided solution an upper bound on grid current.
+        ja = max(0,min(ua/raa,(rbb*ua-rab*ub)/den));
+        jb = max(0,min(ub/rbb,(raa*ub-rab*ua)/den));
+        va = a0-f*(za*ja+zc*jb);
+        vb = b0-f*(zb*jb+zc*ja);
+        wa = f*(va-ha-rc*ja);
+        wb = f*(vb-hb-rc*jb);
+    };
+    order(a,b,c,d,l1,r1,l0,r0) = a,b,c,d,l0,r0,l1,r1;
+    next(ea,eb,ha,hb,l0,r0,x1) = step(ea,eb,ha,hb,x1),l0,r0 : order;
+    tick(ea,eb,ha,hb,x0,x1) = step(ea,eb,ha,hb,x0),x1 : next;
+};

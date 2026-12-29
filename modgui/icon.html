@@ -1,0 +1,26 @@
+<div class="mod-pedal california-modern{{{cns}}}">
+    <div mod-role="drag-handle" class="mod-drag-handle"></div>
+    <div mod-role="bypass" title="Power"><div mod-role="bypass-light"></div></div>
+    <div mod-role="input-control-port" mod-port-symbol="Input_0" title="Input" style="left:138.5px"></div>
+    <div mod-role="input-control-port" mod-port-symbol="Gain_1" title="Gain" style="left:226.5px"></div>
+    <div mod-role="input-control-port" mod-port-symbol="Bass_2" title="Bass" style="left:314.5px"></div>
+    <div mod-role="input-control-port" mod-port-symbol="Mid_3" title="Mid" style="left:402.5px"></div>
+    <div mod-role="input-control-port" mod-port-symbol="Treble_4" title="Treble" style="left:490.5px"></div>
+    <div mod-role="input-control-port" mod-port-symbol="Presence_5" title="Presence" style="left:578.5px"></div>
+    <div mod-role="input-control-port" mod-port-symbol="Master_6" title="Master" style="left:666.5px"></div>
+    <div mod-role="input-control-port" mod-port-symbol="Output_8" title="Output" style="left:754.5px"></div>
+    <div class="mod-pedal-input">
+        {{#effect.ports.audio.input}}
+        <div class="mod-input mod-input-disconnected" title="{{name}}" mod-role="input-audio-port" mod-port-symbol="{{symbol}}">
+            <div class="mod-pedal-input-image"></div>
+        </div>
+        {{/effect.ports.audio.input}}
+    </div>
+    <div class="mod-pedal-output">
+        {{#effect.ports.audio.output}}
+        <div class="mod-output mod-output-disconnected" title="{{name}}" mod-role="output-audio-port" mod-port-symbol="{{symbol}}">
+            <div class="mod-pedal-output-image"></div>
+        </div>
+        {{/effect.ports.audio.output}}
+    </div>
+</div>

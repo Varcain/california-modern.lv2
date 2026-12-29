@@ -1,0 +1,36 @@
+import("stdfaust.lib");
+grid = library("grid.lib");
+tr = library("triode.lib");
+
+// Estimate V3a plate current relative to idle at a 2 V cathode and 216 V plate.
+curve(u) = 650e-6*(tr.plate(.94*u-.12)-tr.plate(-.12));
+
+// Precompute the plate law with a nominal 98 Ω cathode load.
+// lookup(w) solves i = curve(w-98*i). Keep it independent of sample
+// rate because Faust shares the table across plugin instances.
+nominal = 98.0;
+solve(w) = 0.0 : seq(j,7,step) with { step(i) = curve(w-nominal*i); };
+lookup(w) = ba.tabulate(1,solve,4097,-16,16,min(16,max(-16,w))).cub;
+
+// Cathode current splits between a 1.8 kΩ resistor and a 1 µF capacitor
+// in series with 100 Ω. ek stores the capacitor history at twice Fs.
+stage(r,v,ek) = ig, ek+2*rc*(vk-ek)/branch, -220e3*plate
+with {
+    rc = 1/(4*ma.SR*1e-6);
+    branch = 100+rc;
+    zk = 1/(1/1800+1/branch);
+    free = v-zk*ek/branch;
+    // Grid current lowers Vg through r and raises Vk through zk.
+    // For each plate current estimate, solve the grid law analytically,
+    // then update the plate from the resulting Vgk excursion.
+    total = r+zk;
+    current(x) = grid.conduction(150e-6,total,x);
+    // Only the difference between the instantaneous impedance and
+    // the tabulated load needs correction, along with grid current.
+    update(i) = lookup(free-(zk-nominal)*i-total*current(free-zk*i));
+    plate = lookup(free) : update : update;
+    ig = current(free-zk*plate);
+    vk = zk*(ek/branch+plate+ig);
+};
+
+pair = grid.coupled(grid.anode,stage);

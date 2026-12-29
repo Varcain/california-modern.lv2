@@ -1,0 +1,11 @@
+import("stdfaust.lib");
+
+// Empirical plate response. Each stage subtracts its value at idle.
+plate(x) = ma.tanh(0.7 * (pow(max(1e-10, softplus(x)), 1.4) - quiescent))
+with {
+    softplus(v) = log(1.0 + exp(min(1.5 * (v + 0.1), 20.0)));
+    quiescent = pow(softplus(0.0), 1.4);
+};
+
+// Bound large voltage swings while preserving unity slope near zero.
+bounded(knee,x) = x/sqrt(1+(x/knee)^2);

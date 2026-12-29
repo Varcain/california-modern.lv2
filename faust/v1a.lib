@@ -1,0 +1,67 @@
+import("stdfaust.lib");
+up2 = library("oversample.lib");
+tr = library("triode.lib");
+net = library("gain.lib");
+
+// Estimate V1a current around a 207 V plate and 2 V cathode.
+// The amplification factor mu couples plate voltage back into the drive.
+ra = 220e3;
+iq = (413-207)/ra;
+mu = 100.0;
+sensitivity = 2.2;
+curve(u) = iq*(tr.plate(u-.04)-tr.plate(-.04));
+
+// Solve u + r*curve(u) = w in three Newton steps. Each step uses the
+// slope between adjacent table entries to intersect the load line.
+// The initial slope estimate is in amperes per curve unit.
+density = 1024;
+table(x) = ba.tabulate(1,curve,16*density+1,-8,8,min(8,max(-8,x)));
+current(r,w) = table(start : seq(j,3,step)).lin
+with {
+    start = w/(1+r*.00064);
+    step(u) = left+(w-left-r*i)/(1+r*slope)
+    with {
+        left = floor(u*density)/density;
+        i = table(left).val;
+        slope = (table(left+1.0/density).val-i)*density;
+    };
+};
+
+// Reduce the Gain divider to a load at the plate at each half-step.
+// Preserve all five capacitor histories when the wiper moves.
+stage(g) = _ <: up2.even,@(3) : (tick ~ (_,_,_,_,_)) : !,!,!,!,!,@(4),up2.even : + : *(0.5)
+with {
+    parts = net.branches(2*ma.SR,net.taper(g),83e-12);
+    rk = 1/(4*ma.SR*1e-6);
+    branch = 100+rk;
+    zk = 1/(1/1800+1/branch);
+    sumz = parts.zp+parts.zt+parts.zw;
+    shunt = 2.2e6;
+    fraction = shunt/(shunt+sumz);
+    load = parts.rc+sumz*fraction;
+    zp = ra*load/(ra+load);
+    r = sensitivity*(zk+(zk+zp)/mu);
+    step(ek,ec,ep,eb,eg,x) = ek+2*rk*(vk-ek)/branch, ec+2*parts.rc*ic,
+        2*vp-ep, 2*vb-eb, 2*vg-eg, vg
+    with {
+        feed = parts.zp*ep/parts.rp;
+        bright = parts.zt*eb/parts.rb;
+        right = parts.zw*eg/(475e3+parts.rg);
+        h = feed+bright+right;
+        open = ec+h*fraction;
+        // Open-circuit voltages with zero incremental tube current.
+        anode = ra*open/(ra+load);
+        cathode = zk*ek/branch;
+        ip = current(r,sensitivity*(x-cathode+(anode-cathode)/mu));
+        vk = cathode+zk*ip;
+        // Coupling current splits into the 2.2 MΩ shunt and Gain network.
+        ic = (-ra*ip-open)/(ra+load);
+        i = (shunt*ic-h)/(shunt+sumz);
+        vp = feed+parts.zp*i;
+        vb = bright+parts.zt*i;
+        wiper = right+parts.zw*i;
+        vg = eg+parts.rg*(wiper-eg)/(475e3+parts.rg);
+    };
+    next(ek,ec,ep,eb,eg,y0,x1) = step(ek,ec,ep,eb,eg,x1),y0;
+    tick(ek,ec,ep,eb,eg,x0,x1) = step(ek,ec,ep,eb,eg,x0),x1 : next;
+};

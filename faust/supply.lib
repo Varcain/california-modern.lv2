@@ -1,0 +1,25 @@
+import("stdfaust.lib");
+
+// Track the drops from 475 V at the plates and 471 V at the screens.
+// Backward Euler couples both reservoirs to the choke current.
+// The rectifier model averages over the mains cycle.
+// Both inputs are incremental loads in amps, relative to nominal idle.
+loaded_rails(load,screens) = tick ~ (_,_,_) : _,_,!
+with {
+    ga = (220e-6/2+47e-9)*ma.SR;
+    gb = 30e-6*ma.SR;
+    // The diode supply has an effective source resistance of 60 Ω.
+    // The choke feeds the screen reservoir and 20 mA of downstream load.
+    // Keep the 60 Ω value at audio rate to prevent constant folding
+    // from changing the rounding of the rail voltage calculation.
+    source = 1/(60.0 : ba.sAndH(1));
+    gl = 1.5*ma.SR;
+    za = 1/(ga+source+1/440e3);
+    zb = 1/(gb+.020/471);
+    tick(ap,bp,jp) = a0+za*j, b0-zb*j, j
+    with {
+        a0 = za*(ga*ap+load);
+        b0 = zb*(gb*bp+screens);
+        j = (gl*jp+b0-a0)/(gl+200+za+zb);
+    };
+};

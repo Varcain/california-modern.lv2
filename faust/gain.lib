@@ -1,0 +1,22 @@
+// Gain uses a 250 kΩ track with a bright capacitor across its upper leg.
+// The plate shunt combines the effective capacitance of both parallel paths.
+plateCap = 3700e-12;
+brightCap = 470e-12;
+branches(rate,w,extra) = environment {
+    // Each trapezoidal capacitor has voltage e + r*i and next state
+    // e + 2*r*i. Reduce each parallel branch to its Thevenin equivalent.
+    r(c) = 1/(2*rate*c);
+    rc = r(20e-9);
+    rp = r(plateCap);
+    rb = r(brightCap);
+    rg = r(20e-12+extra);
+    zp = 1/(1/rp+1/2.2e6+1/680e3);
+    top = 250e3*(1-w);
+    bottom = 250e3*w;
+    // Both endpoints are valid, including exact shorts.
+    zt = top/(1+top/rb);
+    zw = bottom/(1+bottom/(475e3+rg));
+};
+
+// Assumed audio taper with 10% electrical travel at noon, exact end stops.
+taper(g) = (pow(81.0,g)-1)/80;

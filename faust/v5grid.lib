@@ -1,0 +1,85 @@
+import("stdfaust.lib");
+stack = library("stack.lib");
+cf = library("follower.lib");
+v = library("v5.lib");
+
+// Estimate headroom from both idle plate drops. The effective resistance
+// sets the grid-current slope when the grid rises above the cathode.
+iq = .5*((435-278)/91e3+(435-287)/82e3);
+bias = 2*v.rk*iq;
+resistance = 33e3;
+
+// Refer the grid threshold to the same voltage scale as the plate splitter.
+scale(volts) = (1.5*iq/v.gm)*(v.match*1.08/volts)*2.1574565710237983*5.7*ba.db2linear(2);
+
+// Total input current splits into the V5b grid current gb and the
+// 1 MΩ return current i. The V5a capacitor carries j + ga. Both grids
+// inject current into the shared cathode when conducting.
+eta = 1/(1+2*v.gm*v.rk);
+j(i,ea,gb,ga) = (ea-v.rt*eta*(gb+ga)-v.rc*ga)/v.den-v.u*i;
+cath(i,j,gb,ga) = v.rk*((v.factor-1)*(i+j)+eta*(gb+ga));
+b(i,j,gb,ga) = v.rg*i-cath(i,j,gb,ga);
+a(i,j,gb,ga) = v.rg*j-cath(i,j,gb,ga);
+volts(side,total,ea,gb,ga) = side(i,j(i,ea,gb,ga),gb,ga)
+with { i = total-gb; };
+
+// Grid currents add drop_b*gb + drop_a*ga to the voltage at V5b
+// for fixed total current. Include this in the Master load.
+drop = (v.rt+v.rf-v.rt*v.h5)*eta;
+drop_b = drop-v.z5;
+drop_a = drop-v.rf-v.rc*v.h5;
+
+solve(scale,res,x,y,h,i0,l,g,ea) = (off,onlyb,onlya,both) : choose : finish
+with {
+    threshold = bias/scale;
+    // Simultaneous solution for each possible set of conducting grids.
+    mode(onb,ona) = ok,voltage,gb,ga
+    with {
+        bb = res-onb*volts(b,0,0,1,0);
+        ba = 0-onb*volts(b,0,0,0,1);
+        ab = 0-ona*volts(a,0,0,1,0);
+        aa = res-ona*volts(a,0,0,0,1);
+        det = bb*aa-ba*ab;
+        // Each grid current is affine in the total input current.
+        gb0 = onb*(volts(b,0,ea,0,0)-threshold);
+        ga0 = ona*(volts(a,0,ea,0,0)-threshold);
+        gb1 = onb*volts(b,1,0,0,0);
+        ga1 = ona*volts(a,1,0,0,0);
+        b0 = (aa*gb0-ba*ga0)/det;
+        a0 = (bb*ga0-ab*gb0)/det;
+        b1 = (aa*gb1-ba*ga1)/det;
+        a1 = (bb*ga1-ab*gb1)/det;
+        z = drop_b*b1+drop_a*a1;
+        offset = drop_b*b0+drop_a*a0;
+        // Eliminate the added series voltage before solving V3b.
+        inv = 1/(1+g*z);
+        voltage = cf.cathode(x,y-l*l*z*inv,h-l*(offset+z*i0)*inv);
+        total = (i0+l*voltage-g*offset)*inv;
+        gb = b0+b1*total;
+        ga = a0+a1*total;
+        ok = select2(onb,volts(b,total,ea,gb,ga)<=threshold,gb>=0) &
+             select2(ona,volts(a,total,ea,gb,ga)<=threshold,ga>=0);
+    };
+    off = mode(0,0);
+    onlyb = mode(1,0);
+    onlya = mode(0,1);
+    both = mode(1,1);
+    // If neither the open nor either single-grid solution is
+    // consistent, both grids conduct. Advance the capacitors once.
+    choose(ob,v0,b0,a0,bb,vb,b1,a1,aa,va,b2,a2,ab,vx,b3,a3) =
+       pick(v0,vb,va,vx),pick(b0,b1,b2,b3),pick(a0,a1,a2,a3)
+    with { pick(f,r,s,t) = select2(ob,select2(bb,select2(aa,t,s),r),f); };
+    finish(voltage,gb,ga) = voltage,drop_b*gb+drop_a*ga,gb,ga;
+};
+
+// Advance the return capacitor and pass the differential drive to V5.
+advance(total,ea,gb,ga) = ea-2*v.rc*(ja+ga),v.rg*(i-ja)
+with {
+    i = total-gb;
+    ja = j(i,ea,gb,ga);
+};
+
+// Reject subsonic offsets after solving the capacitor charge history.
+tone(volts,t,m,b,p,master) = *(volts) :
+    stack.with_load(t,m,b,p,v.position(master),v.z5,v.h5,solve(scale(volts),resistance),advance) :
+    v.settling : fi.dcblockerat(8) : *(v.match*1.08/volts) : *(2.1574565710237983);

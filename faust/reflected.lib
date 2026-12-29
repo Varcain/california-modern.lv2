@@ -1,0 +1,87 @@
+import("stdfaust.lib");
+pp = library("pair.lib");
+sc = library("screens.lib");
+ps = library("supply.lib");
+
+// Effective speaker impedance and resonance, referred to the secondary.
+cab = environment {
+    coil_r = 6.4;
+    rm = 88.0;
+    rs = 28.0;
+    hz = 114.0;
+    q = 29.0;
+};
+
+// Reflect the load to the full primary. A positive primary voltage
+// lowers the plate on side A by half that swing and raises B.
+ratio2 = 2000.0/8;
+rw = .3*ratio2;
+rp = cab.rs*ratio2-rw;
+iq = 2*sc.iq;
+scale = rp*.11/(1+cab.rs/cab.coil_r);
+
+// Each bank has unit relative slope at idle, falling to zero at cutoff.
+// Screen current depends on grid drive and rail voltage alone.
+weight(i) = 2.5*i/(i+1.5*iq);
+
+// Split idle conductance between the tubes and a fixed parallel shunt.
+fraction = .25;
+solve(a,b,load,h) = v, max(0,a-ga*v), max(0,b+gb*v)
+with {
+    g = load+(1-fraction)/rp;
+    ga = fraction*weight(a)/rp;
+    gb = fraction*weight(b)/rp;
+    // Load draws g*v+h. Re-solve with an inactive bank if the initial
+    // intersection would force that bank's plate current below zero.
+    both = (a-b-2*h)/(2*g+ga+gb);
+    v = select2(a < ga*both,
+        select2(b < -gb*both,both,(a-2*h)/(2*g+ga)),
+        (0-b-2*h)/(2*g+gb));
+};
+
+// One serial step at 2x. Histories use primary-side volts and amps.
+step(drop,hmag,hleak,hcoil,hl,hc,va,vb) =
+    sc.bank(drop,va),sc.bank(drop,vb) : drive
+with {
+    k = 4*ma.SR;
+    gm = 1/(k*5);
+    rl = k*28e-3;
+    gc = 1/(k*.15e-3*ratio2);
+    rc = 1/(gc+1/(4*ratio2));
+    w = 2*ma.PI*cab.hz;
+    gl = cab.q*w/(cab.rm*ratio2*k);
+    gcap = k*cab.q/(cab.rm*ratio2*w);
+    rm = 1/(gl+gcap+1/(cab.rm*ratio2));
+    slave = 10000.0*2000/4;
+    speaker = cab.coil_r*ratio2+rc+rm;
+    right = 1/(1/speaker+1/slave);
+    e = -right*(rc*hcoil+rm*(hl+hc))/speaker;
+    gs = 1/(rw+rl+right);
+    drive(a,sa,b,sb) = solve(.22*a,.22*b,gm+gs,hmag-gs*(e+hleak)) : advance(sa+sb);
+    advance(screen,v,a,b) =
+        hmag+2*gm*v, -hleak-2*rl*i, hcoil+2*gc*vc,
+        hl+2*gl*vm, -hc-2*gcap*vm, terminal/scale, (a+b)/.22, screen
+    with {
+        i = gs*(v-e-hleak);
+        terminal = e+right*i;
+        draw = i-terminal/slave;
+        vc = rc*(draw-hcoil);
+        vm = rm*(draw-hl-hc);
+    };
+};
+
+loaded(drop) = pp.grids : (tick ~ (_,_,_,_,_)) : !,!,!,!,!,_,_,_,_,_,_ : pp.average
+with {
+    tick(a,b,c,d,e,l0,r0,l1,r1) = step(drop,a,b,c,d,e,l0,r0),l1,r1 : next;
+    next(a,b,c,d,e,y,i,s,l,r) = step(drop,a,b,c,d,e,l,r),y,i,s : order;
+    order(a,b,c,d,e,y1,i1,s1,y0,i0,s0) = a,b,c,d,e,y0,i0,s0,y1,i1,s1;
+};
+
+// Apply the plate drop to the output and feed the screen drop back
+// to both tube banks on the next host sample.
+regulated = (tick ~ _) : !,_
+with {
+    tick(drop,x) = x : loaded(drop) : sc.loads : drive;
+    drive(audio,a,b) = ps.loaded_rails(a,b) : finish(audio);
+    finish(audio,a,b) = b,audio*(1-a/475);
+};

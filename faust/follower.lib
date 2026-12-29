@@ -1,0 +1,27 @@
+// V3a directly drives the V3b cathode follower. All voltages are relative
+// to idle. The stack draws y*Vk + h amperes at cathode voltage Vk.
+// V3b grid current reduces the unloaded V3a plate swing v by ra*ig.
+// The follower has a quadratic grid law and cuts off at zero plate current.
+cathode(v, y, h) = max(off, on - drop*ig)
+with {
+    ra = 220e3;
+    rk = 100e3;
+    // Estimated operating point and slopes.
+    gm = 0.0016;
+    gp = gm/100;
+    iq = 217.0/rk;
+    knee = 0.65;
+    coeff = 0.00015;
+
+    // Solve the conducting and cutoff branches of the cathode node.
+    // The grid current also flows into the cathode.
+    den = gm + gp + 1/rk + y;
+    on = (gm*v - h) / den;
+    off = (0-iq-h)/(1/rk+y);
+    drop = (gm*ra - 1)/den;
+
+    // With Vg = v-Ra*ig and Vk = on-drop*ig, solve
+    // ig = coeff * max(0,Vg-Vk-knee)^2 using the positive root.
+    u = max(0, v-on-knee);
+    ig = coeff*(2*u/(1+sqrt(1+4*coeff*(ra-drop)*u)))^2;
+};

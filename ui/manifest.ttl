@@ -1,0 +1,12 @@
+@prefix ui: <http://lv2plug.in/ns/extensions/ui#> .
+@prefix urid: <http://lv2plug.in/ns/ext/urid#> .
+
+<https://faustlv2.bitbucket.io/california_modern>
+    ui:ui <https://faustlv2.bitbucket.io/california_modern#ui> ;
+    rdfs:seeAlso <modgui.ttl> .
+
+<https://faustlv2.bitbucket.io/california_modern#ui> a ui:X11UI ;
+    ui:binary <california_modern_ui.so> ;
+    lv2:requiredFeature ui:parent, urid:map, ui:idleInterface ;
+    lv2:optionalFeature ui:touch ;
+    lv2:extensionData ui:idleInterface .

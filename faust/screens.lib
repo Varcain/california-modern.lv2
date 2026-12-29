@@ -1,0 +1,26 @@
+// Each 6L6 has a 1 kΩ screen resistor with a nominal idle drop of 1 V.
+r = 1e3;
+idle = (471-470)/r;
+amps = .22/2;
+iq = amps*.4*sqrt(.4);
+
+// Fit the idle current and approach an 8% slope at high plate current.
+k = .08*iq*iq/idle-iq;
+draw(i) = .08*i*i/(i+k);
+slope(i) = .08*i*(i+2*k)/((i+k)*(i+k));
+
+// Hold the shared rail drop constant while solving each screen at 2x.
+bank(drop,grid) = plate,draw(amps*plate)
+with {
+    open = max(0,.4+grid/52+(r*idle-drop)/471);
+    update(z) = z - (z+r*draw(i)/471-open)/(1+r*slope(i)*di/471)
+    with {
+        i = amps*z*sqrt(z);
+        di = 1.5*amps*sqrt(z);
+    };
+    solved = open : update : update;
+    plate = solved*sqrt(solved);
+};
+
+// Remove the four idle currents to get incremental supply loads.
+loads(audio,total,screens) = audio,.22*total-4*iq,screens-4*idle;

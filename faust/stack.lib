@@ -1,0 +1,80 @@
+ma = library("maths.lib");
+trebleCap = 910e-12;
+
+// Each capacitor contributes a resistance and a stored voltage.
+// Solve the follower and V5 grid currents before advancing the seven states.
+with_load(t,m,b,p,position,z5,h5,solve,finish,x) =
+    tick ~ (_,_,_,_,_,_,_) : !,!,!,!,!,!,!,_
+with {
+    r(c) = 1.0 / (2.0 * ma.SR * c);
+    rt = r(trebleCap);
+    rp = r(3e-9);
+    gs = 1.0 / 47000.0;
+    gc = 1.0 / r(20e-9); // both slope capacitors
+
+    // The 1 MΩ Master wiper sees 10 pF to ground and a series
+    // path through 100 Ω and 20 nF to V5b.
+    // Reduce the track and its wiper load to a Norton source at W.
+    c5 = r(20e-9);
+    g5 = 1/(100+c5+z5);
+    g10 = 1/r(10e-12);
+    lower = 1e6*position;
+    zw = lower/(1+lower*(g10+g5));
+    load = 1/(1e6*(1-position)+zw);
+
+    // W = treble wiper, B = treble bottom, M = mid tap, S = slope node.
+    gt = 1.0 / (rt + 250e3*(1-t));
+    gp = 1.0 / (rp + 22e3 + 100e3*p);
+    gw = gt + gp + load;
+    rwb = 250e3*t;
+    dw = 1.0 / (1 + rwb*gw);
+    gm = 1.0 / (1e6*exp(3.4*(b-1)) + 25e3*(1-m));
+    rm = 25e3*m;
+    zm = rm / (1 + rm*(gm+gc));
+
+    // Eliminate W and M without dividing by the zero-ohm pot segments
+    // at minimum Treble or Mid. Solve the remaining 2x2 system for B,S.
+    bb = gw*dw + gc + gm - gm*gm*zm;
+    ss = gs + 2*gc - gc*gc*zm;
+    k = gc + gm*gc*zm;
+    inv = 1.0 / (bb*ss - k*k);
+    // Schur complement at the input, with fixed capacitor histories.
+    // The source sees current Y*v + h. Derive Y with a unit input and
+    // zero history so it depends only on the current control settings.
+    b1 = (ss*dw*gt + k*gs)*inv;
+    s1 = (bb*gs + k*dw*gt)*inv;
+    w1 = dw*(b1 + rwb*gt);
+    y = gs*(1-s1) + gt*(1-w1);
+
+    // Cross conductance and driving-point conductance at the grid end
+    // of the 20 nF path. A series voltage d changes the follower load
+    // by -l*d and the input current by -g*d at fixed follower voltage.
+    l = g5*zw*load*w1;
+    wd = dw*(ss*dw*inv+rwb)*load*zw*g5;
+    g = g5*(1-zw*(g5+load*(wd-zw*g5)));
+
+    tick(et,eb,em,ep,e10,e5,ea) = solve(x,y,h,i0,l,g,ea) : commit
+    with {
+        history = e5+h5*ea;
+        open = zw*(g10*e10+g5*history);
+        iw(u,d) = gt*(u-et) + gp*ep + load*(open+zw*g5*d);
+        ib(u,d) = dw*iw(u,d) - gc*eb - gm*zm*gc*em;
+        islope(u) = gs*u + gc*(eb+em) - gc*zm*gc*em;
+        bottom(u,d) = (ss*ib(u,d) + k*islope(u))*inv;
+        slope(u,d) = (bb*islope(u) + k*ib(u,d))*inv;
+        wiper(u,d) = dw*(bottom(u,d) + rwb*iw(u,d));
+        h = -gs*slope(0,0) - gt*(wiper(0,0)+et);
+        i0 = g5*(open+zw*load*(wiper(0,0)-open)-history);
+        commit(v,d,gb,ga) = et + 2*rt*gt*(v-w-et), 2*(s-bot)-eb,
+                         2*(s-mid)-em, ep + 2*rp*gp*(w-ep),
+                         2*tap-e10, e5+2*c5*i5, finish(i5,ea,gb,ga)
+        with {
+            bot = bottom(v,d);
+            s = slope(v,d);
+            mid = zm*(gm*bot + gc*(s-em));
+            w = wiper(v,d);
+            tap = open+zw*g5*d+zw*load*(w-(open+zw*g5*d));
+            i5 = g5*(tap-(history+d));
+        };
+    };
+};

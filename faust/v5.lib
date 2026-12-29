@@ -1,0 +1,32 @@
+import("stdfaust.lib");
+
+// The Master taper gives 20% electrical travel at noon.
+position(master) = (pow(16.0,master)-1)/15;
+
+// Both grids return to T between the shared cathode resistor and 10 kΩ.
+// The 100 nF capacitor joins V5a to F at the 10 kΩ and 4.7 kΩ junction.
+rg = 1e6;
+rk = 470;
+rt = 10e3;
+rf = 4.7e3;
+gm = .0016;
+rc = 1/(2*ma.SR*100e-9);
+
+// i and j flow from grids b and a through their 1 MΩ returns to T.
+// With linearized common-mode transconductance, the 10 kΩ resistor carries
+// q = factor*(i+j). The 4.7 kΩ resistor carries q-j. For ea oriented from a
+// to F, rg*j + rt*q = ea-rc*j. Eliminate j for the load at b.
+factor = 1+rg*gm/(1+2*gm*rk);
+den = rg+rc+rt*factor;
+u = rt*factor/den;
+z5 = rg+(rt+rf)*factor*(1-u)+rf*u;
+h5 = ((rt+rf)*factor-rf)/den;
+
+// Calibrate midband gain and the subsonic pole at a fixed Master setting.
+// The actual wiper impedance varies independently in the tone stack.
+w = position(.31);
+rs = 100+1e6*w*(1-w);
+ac = rt*factor/(rg+rt*factor);
+zin = rg+(rt+rf)*factor*(1-ac)+rf*ac;
+match = (rs+zin)/((rs+rg)*(1+ac));
+settling = fi.tf1s(1,(rs+rg)/(rs+zin),1,1/(20e-9*(rs+rg)));

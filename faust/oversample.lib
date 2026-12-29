@@ -1,0 +1,9 @@
+import("stdfaust.lib");
+
+// Split the 15-tap halfband filter into an FIR and a delay.
+// The FIR uses a Kaiser window (beta 6) and has unit DC gain.
+// Filtering on both sides of the shaper gives seven host frames of delay.
+even = fi.fir((-0.00135136, 0.02541251, -0.12535937, 0.60129822,
+                0.60129822, -0.12535937, 0.02541251, -0.00135136));
+twice(shape) = _ <: (even : shape : even), (@(3) : shape : @(4)) : + : *(0.5);
+frames = 7;

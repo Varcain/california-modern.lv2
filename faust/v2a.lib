@@ -1,0 +1,43 @@
+import("stdfaust.lib");
+up2 = library("oversample.lib");
+tr = library("triode.lib");
+
+// Use the idle plate drop across 100 kΩ to scale V2a current.
+ra = 100e3;
+iq = (394-277)/ra;
+curve(u) = iq*(tr.plate(u-.18)-tr.plate(-.18));
+
+// Tabulate i = curve(w - nominal*i) for a 98 Ω cathode load.
+// Correct for the actual impedance at run time so instances at
+// different sample rates can share the same table.
+nominal = 98.0;
+solve(w) = 0.0 : seq(j,9,step) with { step(i) = curve(w-nominal*i); };
+lookup(w) = ba.tabulate(1,solve,4097,-16,16,min(16,max(-16,w))).cub;
+
+coupling = 2.2e-9;
+grid_drive = tr.bounded(1.5);
+
+// Advance the cathode and coupling capacitors at twice the host rate.
+// The 475 kΩ series resistor and 1 MΩ grid leak divide the drive to V2b.
+stage = _ <: up2.even,@(3) : (tick ~ (_,_)) : !,!,@(4),up2.even : + : *(0.5)
+with {
+    rk = 1/(4*ma.SR*1e-6);
+    branch = 100+rk;
+    zk = 1/(1/1800+1/branch);
+    rc = 1/(4*ma.SR*coupling);
+    step(ek,ec,x) = ek+2*rk*(vk-ek)/branch, ec+2*rc*ic, 1e6*ic
+    with {
+        free = grid_drive(x)-zk*ek/branch;
+        update(i) = lookup(free-(zk-nominal)*i);
+        ip = lookup(free) : update : update;
+        vk = zk*(ip+ek/branch);
+        ic = (-ra*ip-ec)/(ra+rc+475e3+1e6);
+    };
+    next(ek,ec,y0,x1) = step(ek,ec,x1),y0;
+    tick(ek,ec,x0,x1) = step(ek,ec,x0),x1 : next;
+};
+
+// Shape the bandwidth and set the grid drive in volts.
+treble = fi.highshelf(1,-3,3500);
+feed = stage : fi.lowpass(1,min(.42*ma.SR,9600)) : treble :
+       fi.highshelf(1,6,360) : *(60.0/(ra*iq)*(1575.0/1475.0)*ba.db2linear(.65));
